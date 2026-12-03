@@ -1,0 +1,31 @@
+{
+  "name": "@specker/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "specker": "./src/main.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@specker/context-pipeline": "workspace:*",
+    "@specker/contracts": "workspace:*",
+    "@specker/llm-client": "workspace:*",
+    "@specker/observability": "workspace:*",
+    "@specker/runtime": "workspace:*",
+    "@specker/tool-registry": "workspace:*",
+    "drizzle-orm": "^0.45.0",
+    "postgres": "^3.4.5"
+  },
+  "devDependencies": {
+    "@specker/gpu-session-manager": "workspace:*",
+    "tsx": "^4.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

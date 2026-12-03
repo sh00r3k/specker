@@ -1,0 +1,82 @@
+id: spec-guard
+name: "Spec-Keeper — PR drift gate (code vs spec)"
+version: 0.1.0
+description: >
+  On a code change, check it does not diverge from the spec: behaviour changed without updating
+  US/BR? constitution violated (any / console.log / SaaS-LLM SDK / Tool-Registry bypass)? new public
+  export without api.md? Reads the git diff + docs/ and writes a PASS/FAIL verdict with findings.
+defaultTimeoutMs: 900000
+
+inputSchema:
+  type: object
+  properties:
+    base: { type: string, description: "Base git ref (default: main)" }
+    head: { type: string, description: "Head git ref (default: HEAD)" }
+
+stages:
+  # ── Stage 1: collect the change set ───────────────────────────────────────────────────────
+  - name: load_changes
+    role: reason
+    prompt: |
+      You are Spec-Keeper running a PR drift-gate. Collect the code changes to review. Use the `exec`
+      tool (the diff is the input — default base `main`, head `HEAD` unless given):
+        - `git diff --stat <base>..<head>`  — list changed files + churn
+        - `git diff <base>..<head> -- <paths>` — read the actual hunks for the changed source files
+          (focus on packages/**, apps/** — public exports, behaviour, imports).
+      Then summarise, as your final message: which files changed, and for each, what behaviour/public
+      surface/imports changed. Read-only (no edits). If `git diff` is empty, say "no changes".
+    userPrompt: "Collect the diff for this change (base..head). Summarize what changed."
+    tools: [exec, fs.read_file, glob]
+    budget: { maxIterations: 14, maxToolCalls: 18, maxStageTokens: 30000 }
+    retryPolicy: { maxAttempts: 2, backoffMs: 4000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
+
+  # ── Stage 2: check drift against the spec ─────────────────────────────────────────────────
+  - name: check_drift
+    role: reason
+    prompt: |
+      You are Spec-Keeper checking the change set (previous stage) against the spec under docs/.
+      Ground in the spec (fs.read_file / glob / grep on docs/: constitution.md, user-stories.md,
+      business-rules.md, api.md, api-openapi.yaml). Flag each drift with a severity:
+
+        - **[critical]** constitution violation in the diff: `any` type, `console.log` in src,
+          a SaaS-LLM SDK import (@anthropic-ai/sdk, openai, @google/generative-ai, cohere-ai),
+          spawning processes / opening sockets / fs outside the Tool Registry; a removed/changed
+          public export with no major-version bump; behaviour changed (new/changed US-level action)
+          with NO matching US/BR update in the same diff (AR-7 "spec ahead of code").
+        - **[warning]** new public function in a package `index.ts` with no api.md update; a new BR-like
+          invariant in code with no BR entry; missing test for changed public surface.
+        - **[info]** style/naming nits.
+
+      Do not invent drift to look thorough — a clean diff yields no [critical]/[warning]. Finish with
+      the classified findings list. Read-only.
+    userPrompt: "Check the diff against docs/ for spec drift. List findings by severity. Read-only."
+    tools: [fs.read_file, glob, grep]
+    budget: { maxIterations: 16, maxToolCalls: 20, maxStageTokens: 32000 }
+    retryPolicy: { maxAttempts: 2, backoffMs: 4000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
+
+  # ── Stage 3: verdict ──────────────────────────────────────────────────────────────────────
+  - name: verdict
+    role: reason
+    prompt: |
+      Write the gate verdict. Call fs.write_file FIRST (before any prose):
+
+        fs.write_file  docs/spec-guard-verdict.md
+
+      Structure:
+        # Spec-guard verdict
+        **Date:** <today>
+        **VERDICT: PASS** | **VERDICT: FAIL**   (FAIL if ANY [critical] or [warning] from check_drift;
+        per spec-keeper §5.2 the gate blocks on any drift, not only critical)
+        ## Blocking findings   — each with file:line and which spec rule (constitution/US/BR/api.md)
+        ## Non-blocking ([info])
+        ## What to do          — concrete fix per blocking finding (update which doc / fix which code)
+
+      Be faithful to check_drift's findings — do not invent. The literal token `VERDICT: PASS` or
+      `VERDICT: FAIL` MUST appear so CI can grep it. After writing, reply with that verdict line.
+    userPrompt: "Write docs/spec-guard-verdict.md with VERDICT: PASS/FAIL from the findings. fs.write_file first."
+    tools: [fs.write_file, fs.read_file]
+    budget: { maxIterations: 10, maxToolCalls: 12, maxStageTokens: 28000 }
+    retryPolicy: { maxAttempts: 2, backoffMs: 4000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline

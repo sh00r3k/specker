@@ -1,0 +1,46 @@
+id: specker-watchdog
+name: "Specker self-audit watchdog"
+version: 0.1.0
+description: >
+  Daily audit of a deployed specker: DB invariants (pipeline_runs / tool_invocations / llm_calls) →
+  24h log check → markdown report (Note) → alert if critical.
+defaultTimeoutMs: 60000
+
+inputSchema:
+  type: object
+  required: [project_id]
+  properties:
+    project_id: { type: string, format: uuid }
+
+stages:
+  - name: db_invariants
+    role: tool-only
+    prompt: null
+    tools: [pg_query, exec]
+    retryPolicy: { maxAttempts: 1, backoffMs: 0, backoffMultiplier: 1 }
+    timeoutMs: 30000
+    onFailure: fail-pipeline
+
+  - name: log_check_24h
+    role: tool-only
+    prompt: null
+    tools: [log_query, exec]
+    retryPolicy: { maxAttempts: 2, backoffMs: 5000, backoffMultiplier: 2 }
+    onFailure: continue
+
+  - name: synthesize_report
+    role: reason
+    prompt: |
+      Build a watchdog report from db_invariants + log_check_24h results.
+      Markdown, status green/yellow/red. List any violated invariant (audit query returning rows)
+      as a critical finding. Write it as a Note (category='progress').
+    tools: [note_write]
+    retryPolicy: { maxAttempts: 1, backoffMs: 0, backoffMultiplier: 1 }
+    onFailure: continue
+
+  - name: alert_if_critical
+    role: tool-only
+    prompt: null
+    tools: [exec]
+    retryPolicy: { maxAttempts: 2, backoffMs: 5000, backoffMultiplier: 2 }
+    onFailure: continue

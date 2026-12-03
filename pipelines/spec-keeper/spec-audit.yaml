@@ -1,0 +1,73 @@
+id: spec-audit
+name: "Spec-Keeper — audit a spec (read-only)"
+version: 0.1.0
+description: >
+  Read-only consistency check of an existing SDD spec under docs/: finds dangling spec-IDs,
+  doc-to-doc contradictions, enum/contract drift, numbers without a source, and stray
+  TODO/placeholders — classifies each info/warning/critical and writes a markdown report.
+  Never edits the spec (that is spec-polish's job).
+defaultTimeoutMs: 900000
+
+inputSchema:
+  type: object
+  properties:
+    project_path: { type: string, description: "Project whose docs/ to audit (the workspace)" }
+
+stages:
+  # ── Stage 1: scan + detect (read-only) ────────────────────────────────────────────────────
+  - name: scan_spec
+    role: reason
+    prompt: |
+      You are Spec-Keeper running a READ-ONLY audit of an existing Spec-Driven-Development spec.
+      The spec lives under `docs/` in the workspace. You MUST NOT write or edit any file in this
+      stage — only read.
+
+      Ground yourself, then report findings as your final message (plain text):
+        - Use `glob docs/**` to list the docs, then `fs.read_file` the key ones (vision, user-stories,
+          domain-model, business-rules, architecture, api, decision-log, adr/*, roadmap). Use `grep`
+          to cross-check spec-ID references (US-/BR-/ADR-/DL-/RP-).
+
+      Detect and list each issue with a severity tag — **[critical] / [warning] / [info]**:
+        - **[critical]** real contradictions (doc A says X, doc B says not-X); dangling spec-IDs
+          (a US/BR/ADR/DL/RP referenced but never defined); enum/contract drift between
+          domain-model ↔ drizzle-schema ↔ api-openapi ↔ api.md; a log-event name that doesn't match
+          verification.md; an open enum where the contract is closed (or vice-versa).
+        - **[warning]** a number/%/latency/cost with no source and no "hypothesis (validation TBD)"
+          marker; a must-have US with no verification trace; a spec item with no test reference.
+        - **[info]** stray TODO/placeholder, broken markdown links, wording/clarity nits.
+
+      Do NOT invent issues to look thorough (README §7.2): if a pass finds only [info] nits, say so.
+      Finish with the full classified findings list. Do not call fs.write_file in this stage.
+    userPrompt: "Audit the SDD spec under docs/. List findings by severity. Read-only — do not edit."
+    tools: [fs.read_file, glob, grep]
+    budget: { maxIterations: 16, maxToolCalls: 20, maxStageTokens: 32000 }
+    retryPolicy: { maxAttempts: 2, backoffMs: 4000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
+
+  # ── Stage 2: write the report (single file) ───────────────────────────────────────────────
+  - name: write_report
+    role: reason
+    prompt: |
+      You are Spec-Keeper writing the audit report. Take the findings from the previous stage and
+      write EXACTLY ONE file by calling fs.write_file — this tool call MUST be your first action,
+      do not reply with prose first:
+
+        fs.write_file  docs/spec-audit-report.md
+
+      Structure:
+        # Spec audit report
+        **Date:** <today> · **Verdict:** <green | yellow | red>
+        (red if any [critical]; yellow if [warning] but no [critical]; green if only [info]/none)
+
+        ## Critical (N)   — each finding: what, which docs, why it breaks codegen/consistency
+        ## Warning (N)    — each finding
+        ## Info (N)       — each finding (brief)
+        ## Summary        — one-paragraph verdict + the top 3 things a human should fix first
+
+      Be faithful to the previous stage's findings — do not invent new ones. After the file is
+      written, reply with a one-line DONE + the verdict.
+    userPrompt: "Write docs/spec-audit-report.md from the findings above. fs.write_file first."
+    tools: [fs.write_file, fs.read_file]
+    budget: { maxIterations: 10, maxToolCalls: 12, maxStageTokens: 28000 }
+    retryPolicy: { maxAttempts: 2, backoffMs: 4000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline

@@ -1,0 +1,18 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+.vitest-cache/
+*.log
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+
+# Local runtime data and credentials
+.specker/
+vault.enc
+.mcp.json

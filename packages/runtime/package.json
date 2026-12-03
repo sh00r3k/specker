@@ -1,0 +1,43 @@
+{
+  "name": "@specker/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@specker/context-pipeline": "workspace:*",
+    "@specker/contracts": "workspace:*",
+    "@specker/db": "workspace:*",
+    "@specker/gpu-session-manager": "workspace:*",
+    "@specker/harness": "workspace:*",
+    "@specker/llm-client": "workspace:*",
+    "@specker/observability": "workspace:*",
+    "@specker/pipeline-manager": "workspace:*",
+    "@specker/security-manager": "workspace:*",
+    "@specker/tool-registry": "workspace:*",
+    "amqplib": "^2.0.1",
+    "bullmq": "5.77.1",
+    "drizzle-orm": "^0.45.0",
+    "ioredis": "^5.10.1",
+    "postgres": "^3.4.5",
+    "yaml": "^2.5.0",
+    "zod-to-json-schema": "^3.25.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0",
+    "zod": "^3.23.0"
+  }
+}

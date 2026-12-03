@@ -1,0 +1,53 @@
+id: review-and-fix
+name: "Review and fix"
+version: 0.1.0
+description: >
+  Review a git project, triage issues, draft + apply fixes, verify the test suite goes green.
+  Each step is its own stage so routing sends cheap work to classify and heavy work to reason.
+defaultTimeoutMs: 60000
+
+inputSchema:
+  type: object
+  required: [project_path]
+  properties:
+    project_path: { type: string, description: "Absolute path to a git repo on the agent host" }
+
+stages:
+  - name: analyze
+    role: reason
+    prompt: |
+      Read the project and list concrete issues (bugs, smells, failing checks). One issue per item.
+    tools: [fs.read_file, glob, grep, exec]
+    retryPolicy: { maxAttempts: 2, backoffMs: 3000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
+
+  - name: categorize
+    role: classify
+    prompt: |
+      Triage each issue into {bug, smell, style, infra} with a severity {low, med, high}.
+    tools: []
+    retryPolicy: { maxAttempts: 2, backoffMs: 1000, backoffMultiplier: 2 }
+    onFailure: skip
+
+  - name: draft_fixes
+    role: reason
+    prompt: |
+      For each high/med issue, draft a minimal patch (diff). Don't apply yet — just produce the diffs.
+    tools: [fs.read_file, grep]
+    retryPolicy: { maxAttempts: 2, backoffMs: 3000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
+
+  - name: apply_fixes
+    role: tool-only
+    prompt: null
+    tools: [fs.edit_file, git.diff, git.commit]
+    retryPolicy: { maxAttempts: 1, backoffMs: 0, backoffMultiplier: 1 }
+    onFailure: fail-pipeline
+
+  - name: verify
+    role: reason
+    prompt: |
+      Run the test/build commands. If green, summarize what was fixed. If red, report what still fails.
+    tools: [exec, fs.read_file]
+    retryPolicy: { maxAttempts: 2, backoffMs: 5000, backoffMultiplier: 2 }
+    onFailure: fail-pipeline
